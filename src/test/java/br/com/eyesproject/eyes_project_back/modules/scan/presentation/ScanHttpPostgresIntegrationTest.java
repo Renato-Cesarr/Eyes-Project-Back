@@ -79,6 +79,39 @@ class ScanHttpPostgresIntegrationTest extends PostgresContainerIntegrationTest {
     }
 
     @Test
+    void sharedHistoryRequiresAdminAndKeepsRetriesOutOfAppTotals() throws Exception {
+        String path = "/api/v1/scan-history";
+        assertEquals(401, request("GET", path, null, null).statusCode());
+        assertEquals(403, request("GET", path, null, token).statusCode());
+        assertEquals(403, request("POST", path, "{}", token).statusCode());
+        users.save(User.builder().name("Histórico QA").email("history-admin@example.com")
+                .password(encoder.encode("Test-only-history-18!")).role(UserRole.ADMIN).active(true).build());
+        var login = request("POST", "/api/v1/auth/login", """
+                {"email":"history-admin@example.com","password":"Test-only-history-18!"}
+                """, null);
+        assertEquals(200, login.statusCode());
+        String admin = mapper.readTree(login.body()).get("token").asText();
+        String id = UUID.randomUUID().toString();
+        String entry = """
+                {"id":"%s","date":"2026-11-27","camera":"USB","duration":"4 min","frames":2160,
+                 "alerts":12,"summary":"Varredura simulada","source":"Simulação"}
+                """.formatted(id);
+        assertEquals(200, request("POST", path, entry, admin).statusCode());
+        assertEquals(200, request("POST", path, entry, admin).statusCode());
+        assertEquals(409, request("POST", path, entry.replace("2160", "2161"), admin).statusCode());
+        var history = request("GET", path, null, admin);
+        assertEquals(200, history.statusCode());
+        var rows = mapper.readTree(history.body());
+        assertEquals(id, rows.get(0).get("id").asText());
+        assertEquals("Simulação", rows.get(0).get("source").asText());
+        assertEquals("2026-11-27", rows.get(0).get("date").asText());
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM tb_scan_history WHERE id = ?",
+                Integer.class, UUID.fromString(id)));
+        var aggregate = request("GET", "/api/v1/scan-sessions/aggregate", null, admin);
+        assertEquals(0, mapper.readTree(aggregate.body()).get("processedFrames").asInt());
+    }
+
+    @Test
     void realHttpRejectsChunkedOversizeAndMediaAndMalformedIdentifiersSafely() throws Exception {
         String valid = startBody().trim();
         var media = request("POST", "/api/v1/scan-sessions", valid.substring(0, valid.length() - 1) + ",\"image\":\"blocked\"}", token);

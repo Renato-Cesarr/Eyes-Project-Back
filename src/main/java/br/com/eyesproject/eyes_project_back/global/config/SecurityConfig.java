@@ -57,6 +57,7 @@ public class SecurityConfig {
                             .access((authentication, context) -> new AuthorizationDecision(apiDocsEnabled))
                             .requestMatchers("/api/v1/users/**", "/api/v1/audit/**", "/api/v1/access-requests/**")
                             .hasRole("ADMIN")
+                            .requestMatchers("/api/v1/scan-history", "/api/v1/scan-history/**").hasRole("ADMIN")
                             .requestMatchers(HttpMethod.GET, "/api/v1/scan-sessions/aggregate").hasRole("ADMIN")
                             .requestMatchers("/api/v1/scan-sessions/**").hasAnyRole("STUDENT", "ADMIN")
                             .anyRequest().authenticated()
